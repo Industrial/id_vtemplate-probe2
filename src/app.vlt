@@ -1,0 +1,69 @@
+-- The program over the capabilities in `ports.vlt`. Every decision is a plain
+-- function (`outcome`); the effects only print and set the exit status, so the
+-- scenarios (spec/unit/app.vlt) run the whole program on in-memory capabilities.
+
+import id_effect::{Effect, Need, Never, need}
+
+import crate::cli::{Command, USAGE, greeting, parse_args}
+import crate::ports::{AppEnv, Exit, Stderr, Stdout}
+
+-- | The crate's version, as `--version` prints it.
+pub const VERSION : &str = env! \-> "CARGO_PKG_VERSION"
+
+-- | What to print on stdout and stderr, and the exit status: 0, or 2 for a bad
+-- | command line.
+@derive Debug Clone PartialEq Eq
+pub data Outcome
+  -- | What goes to stdout.
+  pub output String
+  -- | What goes to stderr.
+  pub error String
+  -- | The exit status.
+  pub code u8
+
+done : String -> Outcome
+done output = Outcome {
+  output,
+  error = String::new (),
+  code = 0,
+}
+
+answer : Command -> Outcome
+answer command =
+  | command is Command::Greet name = done $ greeting $ &name
+  | command is Command::Help       = done "{USAGE}\n"
+  | command is Command::Version    = done "vtemplate {VERSION}\n"
+
+-- | The arguments (the program's name left out) to what the program does.
+pub outcome : &[String] -> Outcome
+outcome args =
+  parsed = parse_args args
+  | parsed is Ok command = answer command
+  | parsed is Err why    = Outcome {
+    output = String::new (),
+    error = "vtemplate: {why}\n{USAGE}\n",
+    code = 2,
+  }
+
+say : String -> Effect () Never AppEnv
+say text =
+  out : Need Stdout = need ()
+  out.flat_map (move \o -> (o.inner.print text).any_env ())
+
+warn : String -> Effect () Never AppEnv
+warn text =
+  err : Need Stderr = need ()
+  err.flat_map (move \e -> (e.inner.print text).any_env ())
+
+exit_with : u8 -> Effect () Never AppEnv
+exit_with code =
+  exit : Need Exit = need ()
+  exit.flat_map (move \x -> (x.inner.exit code).any_env ())
+
+-- | The program: print, then set the status.
+pub program : Vec String -> Effect () Never AppEnv
+program args =
+  o     = outcome $ &args
+  code  = o.code
+  error = o.error
+  ((say o.output).flat_map (move \_ -> warn error)).flat_map (move \_ -> exit_with code)

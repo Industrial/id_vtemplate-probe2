@@ -1,0 +1,143 @@
+-- app's scenarios: the whole program, run on in-memory capabilities that record what they were
+-- given. Compiled inside src/app.vlt's module by `id_vbdd::module!(app)`.
+
+import std::sync::{Arc, Mutex, PoisonError}
+
+import id_effect::{Effect, Layer, Never, run_test, sync}
+
+import super::{VERSION, outcome, program}
+import crate::ports::{Exit, Exiting, Printer, Stderr, Stdout, env}
+
+-- A printer that keeps what it was given.
+data Recorder
+  text (Arc (Mutex String))
+
+instance Printer Recorder
+  print : &Self -> String -> Effect () Never
+  print it text =
+    kept = Arc::clone $ &it.text
+    sync $ move \-> (kept.lock ().unwrap_or_else PoisonError::into_inner).push_str (&text)
+
+-- An exit status that keeps the code it was set to.
+data StatusRecorder
+  code (Arc (Mutex (Option u8)))
+
+instance Exiting StatusRecorder
+  exit : &Self -> u8 -> Effect () Never
+  exit it code =
+    kept = Arc::clone $ &it.code
+    sync $ move \-> store (&kept) code
+
+store : &Mutex (Option u8) -> u8 -> ()
+store cell code =
+  mut held = cell.lock ().unwrap_or_else PoisonError::into_inner
+  *held := Some code
+  ()
+
+-- | What a run printed and the status it set.
+@derive Debug Clone PartialEq Eq Default
+pub data Ran
+  -- | What went to stdout.
+  pub out  String
+  -- | What went to stderr.
+  pub err  String
+  -- | The status set, if any.
+  pub code (Option u8)
+
+-- The program run on recorders, with these arguments.
+ran : &[String] -> Ran
+ran args =
+  out  = Arc::new $ Mutex::new $ String::new ()
+  err  = Arc::new $ Mutex::new $ String::new ()
+  code = Arc::new $ Mutex::new None
+  printed = Stdout {
+    inner = Arc::new (Recorder {
+      text = Arc::clone $ &out,
+    }),
+  }
+  warned = Stderr {
+    inner = Arc::new (Recorder {
+      text = Arc::clone $ &err,
+    }),
+  }
+  status = Exit {
+    inner = Arc::new (StatusRecorder {
+      code = Arc::clone $ &code,
+    }),
+  }
+  layer = Layer::succeed $ env printed warned status
+  _exit = run_test $ (program $ args.to_vec ()).provide_layer layer
+  Ran {
+    out = (out.lock ().unwrap_or_else PoisonError::into_inner).clone (),
+    err = (err.lock ().unwrap_or_else PoisonError::into_inner).clone (),
+    code = *(code.lock ().unwrap_or_else PoisonError::into_inner),
+  }
+
+-- | What an app scenario looks at: the arguments, and what the program did with them.
+@derive Debug Clone Default
+pub data W
+  -- | The arguments after the program's name.
+  pub args (Vec String)
+  -- | What the run printed and the status it set.
+  pub ran Ran
+
+-- The arguments as the program gets them.
+words : &[&str] -> Vec String
+words xs = (xs.iter ().map (\s -> s.to_string ())).collect ()
+
+-- The world once the program has run on its arguments.
+runs : W -> W
+runs w = W {
+  ran = ran (&w.args),
+  ...w
+}
+
+-- | app's scenarios.
+pub suite : Suite W
+suite = feature "app" "The program, on in-memory capabilities" ([
+  rule "greet" "a greeting on stdout, exit 0" ([
+    scenario "ada" "a name is greeted" ([
+      having "the name ada" (\w -> W { args = words (&["ada"]), ...w }),
+      when "the program runs" runs,
+      then "it greets ada on stdout, nothing on stderr, exit 0" (\w -> all ([
+        eq (w.ran.out.as_str ()) "hello, ada\n",
+        eq (w.ran.err.as_str ()) "",
+        eq w.ran.code (Some 0)
+      ]))
+    ]),
+  ]),
+  rule "info" "help and version print and exit 0" ([
+    scenario "help" "--help prints the usage" ([
+      having "--help" (\w -> W { args = words (&["--help"]), ...w }),
+      when "the program runs" runs,
+      then "the usage is on stdout, exit 0" (\w -> all ([
+        contains (&w.ran.out) "usage: vtemplate",
+        eq w.ran.code (Some 0)
+      ]))
+    ]),
+    scenario "version" "--version prints the crate's version" ([
+      having "--version" (\w -> W { args = words (&["--version"]), ...w }),
+      when "the program runs" runs,
+      then "the version is on stdout" (\w -> eq (w.ran.out.clone ()) ("vtemplate {VERSION}\n"))
+    ]),
+  ]),
+  rule "refused" "a bad command line exits 2 with the usage on stderr" ([
+    scenario "option" "an unknown option" ([
+      having "--loud" (\w -> W { args = words (&["--loud"]), ...w }),
+      when "the program runs" runs,
+      then "nothing on stdout, the reason and the usage on stderr, exit 2" (\w -> all ([
+        eq (w.ran.out.as_str ()) "",
+        contains (&w.ran.err) "vtemplate: no option named --loud\nusage:",
+        eq w.ran.code (Some 2)
+      ]))
+    ]),
+    scenario "pure" "the decision is a plain value, with no capability" ([
+      having "two names" (\w -> W { args = words (&["a", "b"]), ...w }),
+      when "the outcome is decided" (\w -> W { ran = Ran { out = String::new (), err = (outcome (&w.args)).error, code = Some ((outcome (&w.args)).code) }, ...w }),
+      then "it is a refusal, exit 2" (\w -> all ([
+        contains (&w.ran.err) "one NAME at most",
+        eq w.ran.code (Some 2)
+      ]))
+    ]),
+  ]),
+])

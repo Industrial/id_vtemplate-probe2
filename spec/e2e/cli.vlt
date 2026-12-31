@@ -1,0 +1,83 @@
+-- The binary end to end: what `vtemplate` prints, and its exit codes. Compiled by build.rs into
+-- OUT_DIR/spec/e2e/cli.rs and run by tests/e2e.rs (`cargo test --test e2e`), where cargo names
+-- the built binary in CARGO_BIN_EXE_vtemplate.
+
+import std::process::Command
+
+const BIN : &str = env! \-> "CARGO_BIN_EXE_vtemplate"
+
+const VERSION : &str = env! \-> "CARGO_PKG_VERSION"
+
+-- | What a run of the binary looks like from outside.
+@derive Debug Clone Default
+pub data W
+  -- | The arguments it is given.
+  pub args (Vec String)
+  -- | What it printed on stdout.
+  pub out String
+  -- | What it printed on stderr.
+  pub err String
+  -- | Its exit status (`None`: killed by a signal).
+  pub code (Option i32)
+
+-- The world with these arguments.
+given_args : W -> &[&str] -> W
+given_args w xs = W {
+  args = (xs.iter ().map (\s -> s.to_string ())).collect (),
+  ...w
+}
+
+-- The world once the binary has run: the one step that calls the program.
+runs : W -> W
+runs w =
+  mut c = Command::new BIN
+  c.args (&w.args)
+  o = (c.output ()).expect "the binary runs"
+  W {
+    out = (String::from_utf8_lossy (&o.stdout)).into_owned (),
+    err = (String::from_utf8_lossy (&o.stderr)).into_owned (),
+    code = o.status.code (),
+    ...w
+  }
+
+-- | The binary's scenarios.
+pub suite : Suite W
+suite = feature "e2e" "The binary, run as a user runs it" ([
+  rule "greet" "it greets the world, or a name, and exits 0" ([
+    scenario "world" "no arguments greet the world" ([
+      having "no arguments" (\w -> given_args w (&[])),
+      when "the binary runs" runs,
+      then "hello, world on stdout, nothing on stderr, exit 0" (\w -> all ([
+        eq (w.out.as_str ()) "hello, world\n",
+        eq (w.err.as_str ()) "",
+        eq w.code (Some 0)
+      ]))
+    ]),
+    scenario "ada" "a name is greeted" ([
+      having "the name ada" (\w -> given_args w (&["ada"])),
+      when "the binary runs" runs,
+      then "hello, ada on stdout" (\w -> eq (w.out.as_str ()) "hello, ada\n")
+    ]),
+  ]),
+  rule "version" "--version says the crate's version" ([
+    scenario "version" "the version, exit 0" ([
+      having "--version" (\w -> given_args w (&["--version"])),
+      when "the binary runs" runs,
+      then "vtemplate and the version on stdout, exit 0" (\w -> all ([
+        eq (w.out.clone ()) ("vtemplate {VERSION}\n"),
+        eq w.code (Some 0)
+      ]))
+    ]),
+  ]),
+  rule "refused" "a bad command line exits 2 with the usage on stderr" ([
+    scenario "option" "an unknown option" ([
+      having "--loud" (\w -> given_args w (&["--loud"])),
+      when "the binary runs" runs,
+      then "nothing on stdout, the usage on stderr, exit 2" (\w -> all ([
+        eq (w.out.as_str ()) "",
+        contains (&w.err) "usage: vtemplate",
+        eq w.code (Some 2)
+      ]))
+    ]),
+  ]),
+])

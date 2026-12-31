@@ -1,0 +1,54 @@
+-- live's scenarios: the real capabilities, on the real machine. Compiled inside src/live.vlt's
+-- module by `id_vbdd::module!(live)`, so the private printers are in reach.
+
+import std::sync::Arc
+import std::sync::atomic::{AtomicU8, Ordering}
+
+import id_effect::Never
+
+import super::{DIED, LiveExit, StderrPrinter, StdoutPrinter}
+import crate::ports::{Exiting, Printer}
+
+-- | What a live scenario looks at.
+@derive Debug Clone Default
+pub data W
+  -- | Whether printing to stdout and to stderr succeeded.
+  pub printed (Option (bool, bool))
+  -- | The status a `LiveExit` kept.
+  pub kept u8
+
+-- | live's scenarios.
+pub suite : Suite W
+suite = feature "live" "The real capabilities" ([
+  rule "capabilities" "the live capabilities print and keep the status" ([
+    scenario "print" "printing nothing to stdout and stderr succeeds" ([
+      when "nothing is printed to each" (\w -> W { printed = Some (printed ()), ...w }),
+      then "both succeed" (\w -> eq w.printed (Some (true, true)))
+    ]),
+    scenario "status" "the exit status is kept" ([
+      when "the status is set to 3" (\w -> W { kept = kept 3, ...w }),
+      then "3 is kept" (\w -> eq w.kept 3)
+    ]),
+  ]),
+])
+
+-- Whether an empty print to stdout and to stderr each succeed.
+printed : (bool, bool)
+printed =
+  out = (StdoutPrinter.print (String::new ())).block_on ()
+  err = (StderrPrinter.print (String::new ())).block_on ()
+  (succeeded out, succeeded err)
+
+-- Whether an effect's exit is a success.
+succeeded : id_effect::Exit () Never -> bool
+succeeded exit = matches!(exit, id_effect::Exit::Success(()))
+
+-- The status a LiveExit keeps when set to `code`.
+kept : u8 -> u8
+kept code =
+  cell = Arc::new $ AtomicU8::new DIED
+  holder = LiveExit {
+    code = Arc::clone $ &cell,
+  }
+  _set = (holder.exit code).block_on ()
+  cell.load Ordering::SeqCst

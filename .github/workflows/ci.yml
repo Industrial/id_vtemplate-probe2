@@ -1,0 +1,92 @@
+name: CI
+# The gate, on every push to main and every pull request:
+#   devenv     fmt, clippy -D warnings, tests, cargo package (devenv.nix `check`)
+#   flake      nix flake check: the package with its tests, in the Nix sandbox
+#   reproduce  the package built twice; any difference between the two fails
+#   gitleaks   no secrets anywhere in history
+#   coverage   devenv.nix `coverage`: cargo llvm-cov, then id_vcov check against
+#              coverage.toml (its minimum; there are no exclusions); the table in
+#              the job summary
+#   bdd        devenv.nix `bdd`: every scenario (spec/unit, spec/e2e), JUnit kept
+#   lint       devenv.nix `lint`: voltaic fmt --check on src, vbdd lint (no test
+#              blocks, no #[test], no raw scenarios, a when and a then in each),
+#              a doc comment on every public item of src
+# All seven are required by the `main` ruleset (.github/rulesets/main.json).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  devenv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      # The nixpkgs of flake.lock, not whatever the registry says today: that one may
+      # have to build devenv, and may fail to.
+      - run: nix profile install --inputs-from . nixpkgs#devenv
+      - run: devenv shell -- check
+  flake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: git ls-files -z "*.nix" | xargs -0 nix run nixpkgs#alejandra -- --check --quiet
+      - run: nix flake check -L
+  reproduce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Build
+        run: nix build .#default -L
+      - name: Rebuild and compare (fails if the outputs differ)
+        run: nix build .#default --rebuild -L
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+      - run: nix run nixpkgs#gitleaks -- git --redact --no-banner .
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix profile install --inputs-from . nixpkgs#devenv
+      - run: devenv shell -- coverage
+      - name: The table in the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          { echo '```text'; cat target/cov.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+
+  bdd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix profile install --inputs-from . nixpkgs#devenv
+      - run: devenv shell -- bdd
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: bdd-junit
+          path: target/bdd/
+          if-no-files-found: ignore
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix profile install --inputs-from . nixpkgs#devenv
+      - run: devenv shell -- lint

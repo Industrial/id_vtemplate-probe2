@@ -1,0 +1,116 @@
+{
+  "nodes": {
+    "id_vbdd": {
+      "inputs": {
+        "id_vcov": "id_vcov",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798684737,
+        "narHash": "sha256-2lFbmmZO6ABkxuj0YcQtulVzRqWg/Mzqjd9ymZQo97A=",
+        "owner": "Industrial",
+        "repo": "id_vbdd",
+        "rev": "37b78f573c7d9f01cb1dd35109ae2845908a5311",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Industrial",
+        "ref": "v0.4.0",
+        "repo": "id_vbdd",
+        "type": "github"
+      }
+    },
+    "id_vcov": {
+      "inputs": {
+        "nixpkgs": [
+          "id_vbdd",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798668631,
+        "narHash": "sha256-3le9tXoKNJBuU81m7JxU/iykHwa8Ck6/s1ePo4DmSm0=",
+        "owner": "Industrial",
+        "repo": "id_vcov",
+        "rev": "a224b1bfc54532bb55c838f2bdf03b4990f282b5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Industrial",
+        "ref": "v0.2.0",
+        "repo": "id_vcov",
+        "type": "github"
+      }
+    },
+    "id_vcov_2": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798668631,
+        "narHash": "sha256-3le9tXoKNJBuU81m7JxU/iykHwa8Ck6/s1ePo4DmSm0=",
+        "owner": "Industrial",
+        "repo": "id_vcov",
+        "rev": "a224b1bfc54532bb55c838f2bdf03b4990f282b5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Industrial",
+        "ref": "v0.2.0",
+        "repo": "id_vcov",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1797460341,
+        "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "id_vbdd": "id_vbdd",
+        "id_vcov": "id_vcov_2",
+        "nixpkgs": "nixpkgs",
+        "voltaic": "voltaic"
+      }
+    },
+    "voltaic": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798048159,
+        "narHash": "sha256-/rWVxJuhGfY/NERscHYvfVcAWWJJYBCuBeGS6B4QDRM=",
+        "owner": "Industrial",
+        "repo": "voltaic",
+        "rev": "99182e4419ebdd5078ad958c8e853b907c9313b1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Industrial",
+        "ref": "v3.1.0",
+        "repo": "voltaic",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

@@ -1,0 +1,73 @@
+-- cli's scenarios: the command line, read without touching anything. Compiled inside src/cli.vlt's
+-- module by `id_vbdd::module!(cli)`, so `super` is cli, private items included.
+
+import super::{Command, greeting, parse_args}
+
+-- | What a cli scenario looks at: the arguments, what they parsed to, and a greeting.
+@derive Debug Clone Default
+pub data W
+  -- | The arguments after the program's name.
+  pub args (Vec String)
+  -- | What `parse_args` made of them.
+  pub parsed (Option (Result Command String))
+  -- | The name to greet.
+  pub name String
+  -- | What `greeting` said.
+  pub said String
+
+-- The arguments as the program gets them.
+words : &[&str] -> Vec String
+words xs = (xs.iter ().map (\s -> s.to_string ())).collect ()
+
+-- The world once its arguments are parsed: the one step that calls `parse_args`.
+parsed : W -> W
+parsed w = W {
+  parsed = Some (parse_args (&w.args)),
+  ...w
+}
+
+-- | cli's scenarios.
+pub suite : Suite W
+suite = feature "cli" "The command line, read without touching anything" ([
+  rule "greet" "a name, or the world" ([
+    scenario "world" "no arguments greet the world" ([
+      having "no arguments" (\w -> W { args = Vec::new (), ...w }),
+      when "they are parsed" parsed,
+      then "the world is greeted" (\w -> eq (w.parsed.clone ()) (Some (Ok (Command::Greet ("world".to_string ())))))
+    ]),
+    scenario "name" "a name is greeted" ([
+      having "the name ada" (\w -> W { args = words (&["ada"]), ...w }),
+      when "they are parsed" parsed,
+      then "ada is greeted" (\w -> eq (w.parsed.clone ()) (Some (Ok (Command::Greet ("ada".to_string ())))))
+    ]),
+    scenario "greeting" "the greeting says hello to the name, on one line" ([
+      having "the name ada" (\w -> W { name = "ada".to_string (), ...w }),
+      when "the greeting is made" (\w -> W { said = greeting (&w.name), ...w }),
+      then "it is hello, ada" (\w -> eq (w.said.as_str ()) "hello, ada\n")
+    ]),
+  ]),
+  rule "flags" "help and version are commands" ([
+    outline "help" "both help flags ask for the usage" (["--help", "-h"]) (\flag -> [
+      having "the flag" (move \w -> W { args = words (&[flag]), ...w }),
+      when "it is parsed" parsed,
+      then "it asks for the usage" (\w -> eq (w.parsed.clone ()) (Some (Ok Command::Help)))
+    ]),
+    scenario "version" "--version asks for the version" ([
+      having "--version" (\w -> W { args = words (&["--version"]), ...w }),
+      when "it is parsed" parsed,
+      then "it asks for the version" (\w -> eq (w.parsed.clone ()) (Some (Ok Command::Version)))
+    ]),
+  ]),
+  rule "refused" "what is refused says why" ([
+    outline "options" "an unknown option is named" ([("--loud", "no option named --loud"), ("-q", "no option named -q")]) (\row -> [
+      having "the option" (move \w -> W { args = words (&[row.0]), ...w }),
+      when "it is parsed" parsed,
+      then "the refusal names it" (move \w -> eq (w.parsed.clone ()) (Some (Err (row.1.to_string ()))))
+    ]),
+    scenario "two-names" "two names are one too many" ([
+      having "two names" (\w -> W { args = words (&["a", "b"]), ...w }),
+      when "they are parsed" parsed,
+      then "the refusal counts them" (\w -> eq (w.parsed.clone ()) (Some (Err ("one NAME at most, not 2 arguments".to_string ()))))
+    ]),
+  ]),
+])
